@@ -9,4 +9,6 @@ uint32_t *port_init_stack(uint32_t *stack_top, void (*fn)(void));
 void port_init_hw(void);     /* interrupt priorities + SysTick */
 void port_yield(void);       /* request a context switch (sets PendSV pending) */
 void port_start(void);       /* launch first task, never returns (asm) */
+uint32_t port_enter_critical(void);        /* turns interrupts off, returns the OLD state */
+void     port_exit_critical(uint32_t prev); /* puts the OLD state back */
 #endif
