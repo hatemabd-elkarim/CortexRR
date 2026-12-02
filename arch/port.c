@@ -44,3 +44,17 @@ void port_yield(void)
     SCB_ICSR = ICSR_PENDSVSET;
     __asm volatile ("dsb\n isb");
 }
+
+/* critical section */
+
+uint32_t port_enter_critical(void)
+{
+    uint32_t prev;
+    __asm volatile ("mrs %0, primask\n\tcpsid i" : "=r"(prev) :: "memory");
+    return prev;
+}
+
+void port_exit_critical(uint32_t prev)
+{
+    __asm volatile ("msr primask, %0" :: "r"(prev) : "memory");
+}
