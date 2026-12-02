@@ -1,33 +1,45 @@
-#include <stdint.h>
-#include "uart.h"
 #include "port.h"
+#include "uart.h"
+#include <stdint.h>
 
-static uint32_t read_primask(void)
-{
-    uint32_t v;
-    __asm volatile ("mrs %0, primask" : "=r"(v));
-    return v;
+static uint32_t read_primask(void) {
+  uint32_t v;
+  __asm volatile("mrs %0, primask" : "=r"(v));
+  return v;
 }
 
-int main(void)
-{
-    uart_init();
-    int ok = 1;
+static int failures;
 
-    if (read_primask() != 0) ok = 0;            /* interrupts start ON */
+/* prints WHICH check failed, so you do not have to guess */
+static void check(int cond, const char *what) {
+  if (!cond) {
+    failures++;
+    uart_puts("FAIL: ");
+    uart_puts(what);
+    uart_puts("\n");
+  }
+}
 
-    uint32_t a = port_enter_critical();
-    if (read_primask() != 1 || a != 0) ok = 0;  /* now OFF, old state was ON */
+int main(void) {
+  uart_init();
 
-    uint32_t b = port_enter_critical();         /* nested */
-    if (read_primask() != 1 || b != 1) ok = 0;  /* old state was already OFF */
+  check(read_primask() == 0, "interrupts should start ON");
 
-    port_exit_critical(b);
-    if (read_primask() != 1) ok = 0;            /* must STAY off: outer section still open */
+  uint32_t a = port_enter_critical();
+  check(a == 0, "first enter should return old state 0 (was ON)");
+  check(read_primask() == 1, "first enter should turn interrupts OFF");
 
-    port_exit_critical(a);
-    if (read_primask() != 0) ok = 0;            /* now ON again */
+  uint32_t b = port_enter_critical(); /* nested */
+  check(b == 1, "nested enter should return old state 1 (was OFF)");
+  check(read_primask() == 1, "nested enter should keep interrupts OFF");
 
-    uart_puts(ok ? "PASS: test_critical\n" : "FAIL: test_critical\n");
-    for (;;) ;
+  port_exit_critical(b);
+  check(read_primask() == 1, "inner exit must NOT turn interrupts on");
+
+  port_exit_critical(a);
+  check(read_primask() == 0, "outer exit should turn interrupts ON again");
+
+  uart_puts(failures ? "FAIL: test_critical\n" : "PASS: test_critical\n");
+  for (;;)
+    ;
 }
