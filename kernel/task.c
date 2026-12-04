@@ -1,12 +1,9 @@
 #include "rtos.h"
 #include "port.h"
+#include "task.h"
 
 #define MAX_TASKS   8
 #define TIME_SLICE  10   /* ticks (ms) per task before round-robin switch */
-
-typedef struct tcb {
-    uint32_t *sp;        /* MUST be first: the PendSV assembly uses offset 0 */
-} tcb_t;
 
 static tcb_t tcbs[MAX_TASKS];
 static int   task_count;
@@ -14,6 +11,11 @@ static int   cur_idx;
 
 tcb_t * volatile current_tcb;      /* read/written by context_switch.S */
 static volatile uint32_t tick_count;
+
+tcb_t *task_current(void)
+{
+    return current_tcb;
+}
 
 void os_init(void)
 {
@@ -26,6 +28,8 @@ int task_create(void (*fn)(void), uint32_t *stack, uint32_t words)
 {
     if (task_count >= MAX_TASKS) return -1;
     tcbs[task_count].sp = port_init_stack(stack + words, fn);
+    tcbs[task_count].state = TASK_READY;
+
     return task_count++;
 }
 
