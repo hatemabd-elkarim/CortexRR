@@ -88,7 +88,7 @@ void os_start(void)
 {
     __asm volatile ("cpsid i");
 
-    cur_idx = task_count - 1;
+    cur_idx = (task_count > 0) ? (task_count - 1) : 0;
     current_tcb = pick_next();
     current_tcb->state = TASK_RUNNING;
 
