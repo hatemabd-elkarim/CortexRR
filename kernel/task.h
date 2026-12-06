@@ -2,7 +2,6 @@
 #define TASK_H
 
 #include <stdint.h>
-#include "list.h"
 
 typedef enum {
     TASK_READY = 0,
@@ -18,9 +17,10 @@ typedef struct tcb {
     task_state_t state;
 } tcb_t;
 
-extern tcb_t * volatile current_tcb;
+extern tcb_t *volatile current_tcb;
 
 tcb_t *task_current(void);
 void scheduler_next(void);
+void task_delay(uint32_t ticks);
 
 #endif

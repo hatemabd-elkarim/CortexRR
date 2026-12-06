@@ -1,110 +1,135 @@
-#include "rtos.h"
-#include "port.h"
 #include "task.h"
+#include "port.h"
+#include "rtos.h"
 
-#define MAX_TASKS   8
-#define TIME_SLICE  10   /* ticks (ms) per task before round-robin switch */
+#define MAX_TASKS 8
+#define TIME_SLICE 10 /* ticks (ms) per task before round-robin switch */
 #define IDLE_STACK_WORDS 128
 
 static uint32_t idle_stack[IDLE_STACK_WORDS] __attribute__((aligned(8)));
 static tcb_t idle_tcb;
 
 static tcb_t tcbs[MAX_TASKS];
-static int   task_count;
-static int   cur_idx;
+static int task_count;
+static int cur_idx;
 
-tcb_t * volatile current_tcb;      /* read/written by context_switch.S */
+tcb_t *volatile current_tcb; /* read/written by context_switch.S */
 static volatile uint32_t tick_count;
 
-static void idle_task(void)
-{
-    for (;;) { }
+/* Runs only when no other task is READY. It must never sleep or block. */
+static void idle_task(void) {
+  for (;;) {
+  }
 }
 
-tcb_t *task_current(void)
-{
-    return current_tcb;
+tcb_t *task_current(void) { return current_tcb; }
+
+void os_init(void) {
+  task_count = 0;
+  cur_idx = 0;
+  tick_count = 0;
+
+  idle_tcb.sp = port_init_stack(idle_stack + IDLE_STACK_WORDS, idle_task);
+  idle_tcb.state = TASK_READY;
 }
 
-void os_init(void)
-{
-    task_count = 0;
-    cur_idx = 0;
-    tick_count = 0;
-    
-    idle_tcb.sp = port_init_stack(idle_stack + IDLE_STACK_WORDS, idle_task);
-    idle_tcb.state = TASK_READY;
+int task_create(void (*fn)(void), uint32_t *stack, uint32_t words) {
+  if (task_count >= MAX_TASKS)
+    return -1;
+  tcbs[task_count].sp = port_init_stack(stack + words, fn);
+  tcbs[task_count].state = TASK_READY;
+
+  return task_count++;
 }
 
-int task_create(void (*fn)(void), uint32_t *stack, uint32_t words)
-{
-    if (task_count >= MAX_TASKS) return -1;
-    tcbs[task_count].sp = port_init_stack(stack + words, fn);
-    tcbs[task_count].state = TASK_READY;
+/* Next READY task after the current one (round-robin), else the idle task. */
+static tcb_t *pick_next(void) {
+  int i;
+  int idx;
 
-    return task_count++;
-}
-static tcb_t *pick_next(void)
-{
-    int i;
-    int idx;
-
-    if (task_count == 0)
-        return &idle_tcb;
-
-    /* Check tasks after the current task */
-    for (i = 1; i < task_count; i++) {
-        idx = (cur_idx + i) % task_count;
-
-        if (tcbs[idx].state == TASK_READY) {
-            cur_idx = idx;
-            return &tcbs[idx];
-        }
-    }
-
-    /* Check the current task last */
-    if (tcbs[cur_idx].state == TASK_READY)
-        return &tcbs[cur_idx];
-
-    /* No ready task found */
+  if (task_count == 0)
     return &idle_tcb;
+
+  /* Check tasks after the current task */
+  for (i = 1; i < task_count; i++) {
+    idx = (cur_idx + i) % task_count;
+
+    if (tcbs[idx].state == TASK_READY) {
+      cur_idx = idx;
+      return &tcbs[idx];
+    }
+  }
+
+  /* Check the current task last */
+  if (tcbs[cur_idx].state == TASK_READY)
+    return &tcbs[cur_idx];
+
+  /* No ready task found */
+  return &idle_tcb;
 }
 
 /* Called from PendSV (assembly). Selects the next READY task. */
-void scheduler_next(void)
-{
-    /* Make the previous task READY if it was RUNNING */
-    if (current_tcb->state == TASK_RUNNING)
-        current_tcb->state = TASK_READY;
+void scheduler_next(void) {
+  /* Make the previous task READY if it was RUNNING */
+  if (current_tcb->state == TASK_RUNNING)
+    current_tcb->state = TASK_READY;
 
-    /* Select the next ready task */
-    current_tcb = pick_next();
+  /* Select the next ready task */
+  current_tcb = pick_next();
 
-    /* Mark the selected task as RUNNING */
-    current_tcb->state = TASK_RUNNING;
+  /* Mark the selected task as RUNNING */
+  current_tcb->state = TASK_RUNNING;
 }
 
-void os_start(void)
-{
-    __asm volatile ("cpsid i");
+void os_start(void) {
+  __asm volatile("cpsid i");
 
-    cur_idx = (task_count > 0) ? (task_count - 1) : 0;
-    current_tcb = pick_next();
-    current_tcb->state = TASK_RUNNING;
+  cur_idx = (task_count > 0) ? (task_count - 1) : 0;
+  current_tcb = pick_next();
+  current_tcb->state = TASK_RUNNING;
 
-    port_init_hw();
-    port_start();
+  port_init_hw();
+  port_start();
 
-    for (;;) ;
+  for (;;)
+    ;
 }
 
 void os_yield(void) { port_yield(); }
 
+/* Step 4: sleep for `ticks` ticks (1 tick = 1 ms).
+ * Never call it from the idle task or from an interrupt handler. */
+void task_delay(uint32_t ticks) {
+  if (ticks == 0 || current_tcb == &idle_tcb)
+    return;
+
+  uint32_t s =
+      port_enter_critical(); /* SysTick must not run while we edit our TCB */
+  current_tcb->wake_tick = tick_count + ticks;
+  current_tcb->state = TASK_SLEEPING;
+  port_yield(); /* PendSV stays pending until interrupts come back on */
+  port_exit_critical(s); /* ... and the switch happens right here */
+}
+
 uint32_t os_tick_count(void) { return tick_count; }
 
-void SysTick_Handler(void)
-{
-    tick_count++;
-    if ((tick_count % TIME_SLICE) == 0)
-        port_yield();               /* ask for a switch; PendSV does it */
+void SysTick_Handler(void) {
+  int woke = 0;
+
+  tick_count++;
+
+  /* Wake every sleeping task whose time has come. The signed difference
+   * keeps working when tick_count wraps around (after about 49 days). */
+  for (int i = 0; i < task_count; i++) {
+    if (tcbs[i].state == TASK_SLEEPING &&
+        (int32_t)(tick_count - tcbs[i].wake_tick) >= 0) {
+      tcbs[i].state = TASK_READY;
+      woke = 1;
+    }
+  }
+
+  /* Switch at the end of a time slice, or at once if the CPU was idle and
+   * a task just woke up (do not make it wait for the next slice). */
+  if ((woke && current_tcb == &idle_tcb) || (tick_count % TIME_SLICE) == 0)
+    port_yield(); /* ask for a switch; PendSV does it */
 }
