@@ -2,6 +2,7 @@
 #define TASK_H
 
 #include <stdint.h>
+#include "list.h"
 
 typedef enum {
     TASK_READY = 0,
@@ -22,5 +23,11 @@ extern tcb_t *volatile current_tcb;
 tcb_t *task_current(void);
 void scheduler_next(void);
 void task_delay(uint32_t ticks);
+void task_block_current(void);
+void task_unblock(tcb_t *task);
+/* Helpers used when the caller already disabled interrupts */
+void task_block_current_locked(void);
+int task_unblock_locked(tcb_t *task);
+
 
 #endif
