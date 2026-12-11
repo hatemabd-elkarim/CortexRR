@@ -133,3 +133,59 @@ void SysTick_Handler(void) {
   if ((woke && current_tcb == &idle_tcb) || (tick_count % TIME_SLICE) == 0)
     port_yield(); /* ask for a switch; PendSV does it */
 }
+
+
+/* Block the currently running task.
+   Caller must have interrupts disabled. */
+void task_block_current_locked(void)
+{
+    if (current_tcb == NULL || current_tcb == &idle_tcb)
+        return;
+
+    current_tcb->state = TASK_BLOCKED;
+
+    /* Request a context switch */
+    port_yield();
+}
+
+/* Public function: block the current task */
+void task_block_current(void)
+{
+    uint32_t key = port_enter_critical();
+
+    task_block_current_locked();
+
+    port_exit_critical(key);
+}
+
+/* Unblock a specific task.
+   Caller must have interrupts disabled. */
+int task_unblock_locked(tcb_t *task)
+{
+    if (task == NULL)
+        return 0;
+
+    if (task->state != TASK_BLOCKED)
+        return 0;
+
+    task->state = TASK_READY;
+    return 1;
+}
+
+/* Public function: unblock a task */
+void task_unblock(tcb_t *task)
+{
+    uint32_t key = port_enter_critical();
+
+    int changed = task_unblock_locked(task);
+
+    /* If CPU is idle, switch immediately */
+    int should_yield =
+        changed && (current_tcb == &idle_tcb);
+
+    port_exit_critical(key);
+
+    if (should_yield)
+        port_yield();
+}
+
