@@ -197,9 +197,3 @@ tcb_t *task_wake_first_locked(list_t *line) {
   task_unblock_locked(t);
   return t;
 }
-
-/* helpers for sem.c and mutex.c */
-void task_block_on_locked(
-    list_t *line); /* current task joins the line and blocks */
-tcb_t *task_wake_first_locked(
-    list_t *line); /* first waiter -> READY, returns it or NULL */
