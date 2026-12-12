@@ -1,3 +1,7 @@
+/*
+    * make APP=app/test_block_simple.c run      Expected last line: PASS: test_block_basic
+    * test_block_simple
+*/
 #include "rtos.h"
 #include "task.h"
 #include "uart.h"
