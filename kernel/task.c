@@ -134,58 +134,72 @@ void SysTick_Handler(void) {
     port_yield(); /* ask for a switch; PendSV does it */
 }
 
-
 /* Block the currently running task.
    Caller must have interrupts disabled. */
-void task_block_current_locked(void)
-{
-    if (current_tcb == NULL || current_tcb == &idle_tcb)
-        return;
+void task_block_current_locked(void) {
+  if (current_tcb == NULL || current_tcb == &idle_tcb)
+    return;
 
-    current_tcb->state = TASK_BLOCKED;
+  current_tcb->state = TASK_BLOCKED;
 
-    /* Request a context switch */
-    port_yield();
+  /* Request a context switch */
+  port_yield();
 }
 
 /* Public function: block the current task */
-void task_block_current(void)
-{
-    uint32_t key = port_enter_critical();
+void task_block_current(void) {
+  uint32_t key = port_enter_critical();
 
-    task_block_current_locked();
+  task_block_current_locked();
 
-    port_exit_critical(key);
+  port_exit_critical(key);
 }
 
 /* Unblock a specific task.
    Caller must have interrupts disabled. */
-int task_unblock_locked(tcb_t *task)
-{
-    if (task == NULL)
-        return 0;
+int task_unblock_locked(tcb_t *task) {
+  if (task == NULL)
+    return 0;
 
-    if (task->state != TASK_BLOCKED)
-        return 0;
+  if (task->state != TASK_BLOCKED)
+    return 0;
 
-    task->state = TASK_READY;
-    return 1;
+  task->state = TASK_READY;
+  return 1;
 }
 
 /* Public function: unblock a task */
-void task_unblock(tcb_t *task)
-{
-    uint32_t key = port_enter_critical();
+void task_unblock(tcb_t *task) {
+  uint32_t key = port_enter_critical();
 
-    int changed = task_unblock_locked(task);
+  int changed = task_unblock_locked(task);
 
-    /* If CPU is idle, switch immediately */
-    int should_yield =
-        changed && (current_tcb == &idle_tcb);
+  /* If CPU is idle, switch immediately */
+  int should_yield = changed && (current_tcb == &idle_tcb);
 
-    port_exit_critical(key);
+  port_exit_critical(key);
 
-    if (should_yield)
-        port_yield();
+  if (should_yield)
+    port_yield();
 }
 
+/* caller holds the critical section */
+void task_block_on_locked(list_t *line) {
+  list_push_back(line, &current_tcb->node);
+  task_block_current_locked();
+}
+
+tcb_t *task_wake_first_locked(list_t *line) {
+  node_t *n = list_pop_front(line);
+  if (n == NULL)
+    return NULL;
+  tcb_t *t = TCB_FROM_NODE(n);
+  task_unblock_locked(t);
+  return t;
+}
+
+/* helpers for sem.c and mutex.c */
+void task_block_on_locked(
+    list_t *line); /* current task joins the line and blocks */
+tcb_t *task_wake_first_locked(
+    list_t *line); /* first waiter -> READY, returns it or NULL */
