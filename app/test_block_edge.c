@@ -1,5 +1,3 @@
-/* make APP=app/test_block_edge.c run      Expected last line: PASS:
- * test_block_edge */
 #include "rtos.h"
 #include "task.h"
 #include "uart.h"
