@@ -25,7 +25,7 @@ debug: all
 	qemu-system-arm -M mps2-an385 -cpu cortex-m3 -nographic -kernel build/kernel.elf -serial mon:stdio -S -gdb tcp::1234
 
 test:
-	./tests/run_all.sh
+	bash tests/run_all.sh
 
 clean:
 	rm -rf build
