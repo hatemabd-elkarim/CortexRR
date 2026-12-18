@@ -173,7 +173,7 @@ fw "task_delay (prints with kprintf)"  app/test_delay.c        ""               
 fw "kprintf output is exact"           app/test_print.c        ""                  4  "=$TMP/print_expected.txt"
 
 section "Blocking"
-fw "block/unblock: basic"              app/test_block.c  ""                        4  "PASS: test_block_basic"
+fw "block/unblock: basic"              app/test_block_simple.c  ""                 4  "PASS: test_block_basic"
 fw "block/unblock: edge cases"         app/test_block_edge.c   ""                  4  "PASS: test_block_edge"
 fw "block/unblock: FIFO wait line"     app/test_block_fifo.c   ""                  4  "PASS: test_block_fifo"
 
